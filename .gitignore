@@ -1,0 +1,33 @@
+# Claude Code working directory
+.claude/
+
+# Environment & secrets
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Airflow
+logs/
+airflow.db
+airflow.cfg
+webserver_config.py
+standalone_admin_password.txt
+
+# Power BI (binary — optionally exclude if large)
+# powerbi/*.pbix
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker volumes
+postgres-data/

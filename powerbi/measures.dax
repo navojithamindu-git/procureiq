@@ -1,0 +1,180 @@
+// =============================================================
+// ProcureIQ — DAX Measures (corrected table names)
+// Power BI prefixes tables with the schema: 'warehouse tablename'
+// Always wrap table names in single quotes when the name has a space.
+// =============================================================
+
+
+// =============================================================
+// CORE SPEND
+// Note: total_obligation and base_and_all_options are NULL from
+// the USAspending API for this endpoint. award_amount is the
+// only populated measure column — all spend metrics use it.
+// =============================================================
+
+Total Obligation =
+SUM( 'warehouse fact_spend_awards'[award_amount] )
+
+
+Award Count =
+COUNTROWS( 'warehouse fact_spend_awards' )
+
+
+Avg Award Value =
+DIVIDE( [Total Obligation], [Award Count] )
+
+
+Max Award Value =
+MAXX( 'warehouse fact_spend_awards', 'warehouse fact_spend_awards'[award_amount] )
+
+
+Base & All Options Total =
+SUM( 'warehouse fact_spend_awards'[base_and_all_options] )
+
+
+// =============================================================
+// TIME INTELLIGENCE
+// Requires: dim_date marked as Date Table (full_date column).
+// =============================================================
+
+YTD Obligation =
+TOTALYTD(
+    [Total Obligation],
+    'warehouse dim_date'[full_date]
+)
+
+
+FYTD Obligation =
+TOTALYTD(
+    [Total Obligation],
+    'warehouse dim_date'[full_date],
+    "09-30"
+)
+
+
+Prior FY Obligation =
+VAR CurrentFY = SELECTEDVALUE( 'warehouse dim_date'[fiscal_year] )
+RETURN
+    CALCULATE(
+        [Total Obligation],
+        FILTER(
+            ALL( 'warehouse dim_date' ),
+            'warehouse dim_date'[fiscal_year] = CurrentFY - 1
+        )
+    )
+
+
+YoY Growth % =
+VAR CurrentSpend = [Total Obligation]
+VAR PriorSpend   = [Prior FY Obligation]
+RETURN
+    DIVIDE( CurrentSpend - PriorSpend, ABS( PriorSpend ) )
+
+
+Rolling 3M Obligation =
+CALCULATE(
+    [Total Obligation],
+    DATESINPERIOD(
+        'warehouse dim_date'[full_date],
+        LASTDATE( 'warehouse dim_date'[full_date] ),
+        -3,
+        MONTH
+    )
+)
+
+
+Cumulative Obligation =
+CALCULATE(
+    [Total Obligation],
+    FILTER(
+        ALL( 'warehouse dim_date' ),
+        'warehouse dim_date'[full_date] <= MAX( 'warehouse dim_date'[full_date] )
+    )
+)
+
+
+Obligation by Start Date =
+CALCULATE(
+    [Total Obligation],
+    USERELATIONSHIP(
+        'warehouse fact_spend_awards'[start_date_key],
+        'warehouse dim_date'[date_key]
+    )
+)
+
+
+Obligation by Signed Date =
+CALCULATE(
+    [Total Obligation],
+    USERELATIONSHIP(
+        'warehouse fact_spend_awards'[signed_date_key],
+        'warehouse dim_date'[date_key]
+    )
+)
+
+
+// =============================================================
+// SHARE & RANKING
+// % of Total Obligation: after creating this measure, go to
+// Measure tools → Format → Percentage (2 decimal places).
+// =============================================================
+
+% of Total Obligation =
+DIVIDE(
+    [Total Obligation],
+    CALCULATE( [Total Obligation], ALL( 'warehouse fact_spend_awards' ) )
+)
+
+
+Supplier Spend Rank =
+RANKX(
+    ALL( 'warehouse dim_supplier'[supplier_name] ),
+    [Total Obligation],
+    ,
+    DESC,
+    DENSE
+)
+
+
+Agency Spend Rank =
+RANKX(
+    ALL( 'warehouse vw_pbi_awarding_agency'[awarding_agency] ),
+    [Total Obligation],
+    ,
+    DESC,
+    DENSE
+)
+
+
+// =============================================================
+// AGENCY
+// =============================================================
+
+Obligation by Funding Agency =
+CALCULATE(
+    [Total Obligation],
+    USERELATIONSHIP(
+        'warehouse fact_spend_awards'[funding_agency_key],
+        'warehouse vw_pbi_funding_agency'[agency_key]
+    )
+)
+
+
+Awarding vs Funding Delta =
+[Total Obligation] - [Obligation by Funding Agency]
+
+
+// =============================================================
+// KPI HELPERS
+// =============================================================
+
+Total Obligation ($M) =
+DIVIDE( [Total Obligation], 1000000 )
+
+
+Total Obligation ($B) =
+DIVIDE( [Total Obligation], 1000000000 )
+
+
+Avg Award Value ($K) =
+DIVIDE( [Avg Award Value], 1000 )

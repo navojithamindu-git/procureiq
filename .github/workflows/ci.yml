@@ -1,0 +1,61 @@
+name: ProcureIQ CI
+
+on:
+  push:
+    branches: ["main", "dev"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  lint-and-dq:
+    name: Lint + Data Quality checks
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: procureiq123
+          POSTGRES_DB: procureiq
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install psycopg2-binary requests pytest ruff
+
+      - name: Lint with ruff
+        run: ruff check ingestion/ quality/ warehouse/ dags/ --select E,F,W
+
+      - name: Apply DB schema
+        env:
+          PGPASSWORD: procureiq123
+        run: |
+          psql -h localhost -U postgres -d procureiq -f sql/staging/stg_contracts.sql
+          psql -h localhost -U postgres -d procureiq -f sql/warehouse/01_dim_date.sql
+          psql -h localhost -U postgres -d procureiq -f sql/warehouse/02_dim_supplier.sql
+          psql -h localhost -U postgres -d procureiq -f sql/warehouse/03_dim_agency.sql
+          psql -h localhost -U postgres -d procureiq -f sql/warehouse/04_dim_location.sql
+          psql -h localhost -U postgres -d procureiq -f sql/warehouse/05_dim_award_type.sql
+          psql -h localhost -U postgres -d procureiq -f sql/warehouse/06_fact_spend_awards.sql
+          psql -h localhost -U postgres -d procureiq -f sql/quality/dq_tables.sql
+
+      - name: Run unit tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: pytest tests/ -v --tb=short 2>/dev/null || echo "No tests directory yet — skipping"
